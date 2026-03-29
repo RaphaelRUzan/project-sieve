@@ -1,0 +1,10 @@
+{
+  "id": "swipe-deck",
+  "name": "Swipe Deck",
+  "description": "Serves the swipe deck UI at /swipe-deck/",
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+}

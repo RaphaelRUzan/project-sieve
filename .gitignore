@@ -1,0 +1,5 @@
+node_modules/
+deck.json
+swipe-log.jsonl
+results.json
+*.json.bak

@@ -1,0 +1,388 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Swipe Deck</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+
+  html, body {
+    height: 100%; margin: 0;
+    background:
+      radial-gradient(ellipse 80% 60% at 20% 30%, rgba(80,60,140,0.25) 0%, transparent 70%),
+      radial-gradient(ellipse 60% 80% at 80% 70%, rgba(20,80,120,0.20) 0%, transparent 70%),
+      #0a0a0c;
+    color: #fff;
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, system-ui, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+    user-select: none;
+    overflow: hidden;
+  }
+
+  #root {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+
+  #stage {
+    position: relative;
+    width: min(420px, 90vw);
+    height: min(520px, 70vh);
+  }
+
+  .card {
+    position: absolute;
+    inset: 0;
+    background: rgba(255, 255, 255, 0.08);
+    backdrop-filter: blur(28px) saturate(160%);
+    -webkit-backdrop-filter: blur(28px) saturate(160%);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-top-color: rgba(255, 255, 255, 0.28);
+    border-radius: 24px;
+    padding: 28px 28px 24px;
+    display: flex;
+    flex-direction: column;
+    cursor: grab;
+    will-change: transform;
+    touch-action: none;
+    box-shadow:
+      0 2px 0 0 rgba(255,255,255,0.08) inset,
+      0 20px 60px rgba(0, 0, 0, 0.5),
+      0 4px 16px rgba(0, 0, 0, 0.3);
+  }
+
+  .card:active { cursor: grabbing; }
+
+  .card-type {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    opacity: 0.35;
+    margin-bottom: 12px;
+  }
+
+  .card-text {
+    font-size: 22px;
+    font-weight: 500;
+    line-height: 1.45;
+    flex: 1;
+  }
+
+  .card-meta {
+    font-size: 12px;
+    opacity: 0.3;
+    margin-top: 14px;
+  }
+
+  /* Body text — for draft previews */
+  .card-body {
+    font-size: 14px;
+    line-height: 1.5;
+    opacity: 0.6;
+    margin-top: 12px;
+    max-height: 140px;
+    overflow-y: auto;
+    scrollbar-width: none;
+    border-left: 2px solid rgba(255,255,255,0.12);
+    padding-left: 10px;
+  }
+
+  /* Preview card */
+  .card.type-preview .card-text {
+    font-size: 15px;
+    opacity: 0.7;
+  }
+
+  /* Action labels at bottom */
+  .card-actions {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 16px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .action-no  { opacity: 0.25; color: #ff5c5c; }
+  .action-yes { opacity: 0.25; color: #24e08a; }
+
+  /* Tint overlays */
+  .card::before, .card::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 20px;
+    opacity: 0;
+    transition: opacity 0.05s;
+    pointer-events: none;
+  }
+  .card::before { background: linear-gradient(135deg, rgba(255,80,80,0.28) 0%, transparent 60%); }
+  .card::after  { background: linear-gradient(225deg, rgba(36,224,138,0.28) 0%, transparent 60%); }
+
+  .card.tilt-left::before  { opacity: 1; }
+  .card.tilt-right::after  { opacity: 1; }
+
+  /* Brighten action labels on tilt */
+  .card.tilt-left  .action-no  { opacity: 0.9; }
+  .card.tilt-right .action-yes { opacity: 0.9; }
+
+  /* Floating badges */
+  .badge {
+    position: absolute;
+    top: 20px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    border-radius: 8px;
+    padding: 4px 10px;
+    opacity: 0;
+    transition: opacity 0.08s;
+    pointer-events: none;
+  }
+  .badge-no  { left: 20px;  color: #ff5c5c; border: 1.5px solid rgba(255,92,92,0.5); }
+  .badge-yes { right: 20px; color: #24e08a; border: 1.5px solid rgba(36,224,138,0.5); }
+
+  .card.tilt-left  .badge-no  { opacity: 1; }
+  .card.tilt-right .badge-yes { opacity: 1; }
+
+  .card.peek-1 {
+    transform: translateY(6px) scale(0.975);
+    opacity: 0.50;
+    filter: blur(8px);
+    pointer-events: none;
+  }
+  .card.peek-2 {
+    transform: translateY(12px) scale(0.95);
+    opacity: 0.38;
+    filter: blur(12px);
+    pointer-events: none;
+  }
+  .card.peek-3 {
+    transform: translateY(18px) scale(0.925);
+    opacity: 0.28;
+    filter: blur(15px);
+    pointer-events: none;
+  }
+  .card.peek-4 {
+    transform: translateY(24px) scale(0.90);
+    opacity: 0.20;
+    filter: blur(18px);
+    pointer-events: none;
+  }
+  .card.peek-5 {
+    transform: translateY(29px) scale(0.875);
+    opacity: 0.14;
+    filter: blur(20px);
+    pointer-events: none;
+  }
+  .card.peek-6 {
+    transform: translateY(34px) scale(0.85);
+    opacity: 0.09;
+    filter: blur(22px);
+    pointer-events: none;
+  }
+  .card.peek-7 {
+    transform: translateY(38px) scale(0.825);
+    opacity: 0.05;
+    filter: blur(24px);
+    pointer-events: none;
+  }
+  .card.peek-8 {
+    transform: translateY(42px) scale(0.80);
+    opacity: 0.03;
+    filter: blur(26px);
+    pointer-events: none;
+  }
+
+  #waiting {
+    display: none;
+    position: absolute;
+    inset: 0;
+    align-items: center;
+    justify-content: center;
+    opacity: 0.25;
+    font-size: 13px;
+    letter-spacing: 0.04em;
+  }
+</style>
+
+<div id="root">
+  <div id="stage">
+    <div id="waiting">waiting for cards…</div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const DECK_URL        = "./deck.json";
+  const SUBMIT_URL      = "/swipe-deck/submit";
+  const NEED_CARDS_URL  = "/swipe-deck/need-cards";
+  const SWIPE_THRESHOLD = 80;
+  const BUFFER_TARGET   = 25;  // how many cards to keep ready
+  const REFILL_AT       = 10;  // request more when below this
+  const POLL_MS         = 600;  // constant chug — always polling
+
+  let queue          = [];
+  let seenIds        = new Set();  // session-only — server removes cards on swipe
+  let deckId         = localStorage.getItem("sieve-deck-id");
+  let polling        = false;
+  let swipeLock      = false;
+  let needCardsSent  = 0; // timestamp of last need-cards signal
+
+  // seenIds is session-only now — no localStorage persistence needed
+  // Server removes swiped cards from deck.json, so refresh = clean slate
+
+  async function poll() {
+    if (polling) return;
+    polling = true;
+    try {
+      const res = await fetch(DECK_URL + "?t=" + Date.now());
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.id && data.id !== deckId) {
+        seenIds.clear();
+        deckId = data.id;
+        localStorage.setItem("sieve-deck-id", deckId);
+      }
+      const all = (data.cards ?? []).slice().sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+      const fresh = all.filter(c => !seenIds.has(c.id));
+      if (fresh.length > 0) {
+        fresh.forEach(c => { seenIds.add(c.id); queue.push(c); });
+        renderStack();
+      }
+      setWaiting(queue.length === 0);
+
+      // Request more cards from the agent if buffer is low
+      if (queue.length < REFILL_AT && Date.now() - needCardsSent > 5000) {
+        needCardsSent = Date.now();
+        fetch(NEED_CARDS_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ remaining: queue.length, target: BUFFER_TARGET }),
+        }).catch(() => {});
+      }
+    } catch { /* silent */ }
+    finally { polling = false; }
+  }
+
+  setInterval(() => poll(), POLL_MS);
+
+  function renderStack() {
+    const stage = document.getElementById("stage");
+    stage.querySelectorAll(".card").forEach(el => el.remove());
+    if (queue.length === 0) { setWaiting(true); return; }
+    setWaiting(false);
+
+    const visible = queue.slice(0, 9);
+    for (let i = visible.length - 1; i >= 0; i--) {
+      const card = buildCard(visible[i], i === 0);
+      if (i >= 1 && i <= 8) card.classList.add(`peek-${i}`);
+      stage.appendChild(card);
+    }
+  }
+
+  function setWaiting(on) {
+    document.getElementById("waiting").style.display = on ? "flex" : "none";
+  }
+
+  function buildCard(data, active) {
+    const yesLabel = data.yes ?? "Yes";
+
+    const el = document.createElement("div");
+    el.className = "card";
+    el.dataset.id      = data.id;
+    el.dataset.type    = data.type ?? "";
+    el.dataset.payload = JSON.stringify(data.payload ?? {});
+    el.innerHTML = `
+      <div class="badge badge-no">✕</div>
+      <div class="badge badge-yes">${esc(yesLabel)}</div>
+      ${data.type ? `<div class="card-type">${esc(data.type)}</div>` : ""}
+      <div class="card-text">${esc(data.prompt)}</div>
+      ${data.body ? `<div class="card-body">${esc(data.body)}</div>` : ""}
+      ${data.meta ? `<div class="card-meta">${esc(data.meta)}</div>` : ""}
+      <div class="card-actions">
+        <span class="action-no">✕</span>
+        <span class="action-yes">${esc(yesLabel)}</span>
+      </div>
+    `;
+    if (data.type) el.classList.add(`type-${data.type}`);
+    if (active) attachDrag(el);
+    return el;
+  }
+
+  function esc(s) {
+    return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  }
+
+  function attachDrag(el) {
+    let startX = 0, startY = 0, dx = 0, dragging = false;
+
+    const onStart = (x, y) => {
+      if (swipeLock) return;
+      startX = x; startY = y; dx = 0; dragging = true;
+      el.style.transition = "none";
+    };
+    const onMove = (x, y) => {
+      if (!dragging) return;
+      dx = x - startX;
+      const dy = (y - startY) * 0.3;
+      el.style.transform = `translate(${dx}px, ${dy}px) rotate(${dx * 0.06}deg)`;
+      el.classList.toggle("tilt-left",  dx < -20);
+      el.classList.toggle("tilt-right", dx >  20);
+    };
+    const onEnd = () => {
+      if (!dragging) return; dragging = false;
+      el.style.transition = "transform 0.25s cubic-bezier(.25,.8,.25,1), opacity 0.2s";
+      if      (dx >  SWIPE_THRESHOLD) fly(el,  1);
+      else if (dx < -SWIPE_THRESHOLD) fly(el, -1);
+      else { el.style.transform = ""; el.classList.remove("tilt-left","tilt-right"); }
+    };
+
+    el.addEventListener("mousedown",  e => { onStart(e.clientX, e.clientY); e.preventDefault(); });
+    window.addEventListener("mousemove", e => { if (dragging) onMove(e.clientX, e.clientY); });
+    window.addEventListener("mouseup",   () => { if (dragging) onEnd(); });
+    el.addEventListener("touchstart", e => onStart(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+    el.addEventListener("touchmove",  e => { onMove(e.touches[0].clientX, e.touches[0].clientY); e.preventDefault(); }, { passive: false });
+    el.addEventListener("touchend",   () => onEnd());
+  }
+
+  function fly(el, dir) {
+    swipeLock = true;
+    el.style.transform = `translate(${dir * (window.innerWidth + 200)}px, -50px) rotate(${dir * 25}deg)`;
+    el.style.opacity = "0";
+    setTimeout(() => {
+      submit(el.dataset.id, el.dataset.type, JSON.parse(el.dataset.payload), dir > 0 ? "yes" : "no");
+      queue.shift();
+      swipeLock = false;
+      renderStack();
+      poll(); // immediate poll after every swipe
+    }, 220);
+  }
+
+  function submit(cardId, type, payload, answer) {
+    const data = { deckId, cardId, type, answer, payload, ts: Date.now() };
+    if (typeof window.openclawSendUserAction === "function") {
+      window.openclawSendUserAction({ name: "swipe", surfaceId: "main", sourceComponentId: "swipe-deck", context: data });
+      return;
+    }
+    fetch(SUBMIT_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    }).catch(err => console.error("[swipe-deck] submit failed:", err));
+  }
+
+  document.addEventListener("keydown", e => {
+    if (swipeLock || queue.length === 0) return;
+    const top = document.querySelector(".card:not(.peek-1):not(.peek-2)");
+    if (!top) return;
+    if (e.key === "ArrowRight") fly(top,  1);
+    if (e.key === "ArrowLeft")  fly(top, -1);
+  });
+
+  poll();
+})();
+</script>
