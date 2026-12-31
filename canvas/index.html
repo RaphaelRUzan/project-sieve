@@ -213,6 +213,7 @@
   <div id="stage">
     <div id="waiting">waiting for cards…</div>
   </div>
+  <div id="swipe-status" role="status" aria-live="polite" style="position:fixed;left:12px;right:12px;bottom:12px;text-align:center;font-size:14px;background:#191923;padding:8px;border-radius:6px;z-index:100"></div>
 </div>
 
 <script>
@@ -226,32 +227,42 @@
   const POLL_MS         = 600;  // constant chug — always polling
 
   let queue          = [];
-  let seenIds        = new Set();  // session-only — server removes cards on swipe
   let deckId         = localStorage.getItem("sieve-deck-id");
   let polling        = false;
   let swipeLock      = false;
   let needCardsSent  = 0; // timestamp of last need-cards signal
 
-  // seenIds is session-only now — no localStorage persistence needed
-  // Server removes swiped cards from deck.json, so refresh = clean slate
+  const key = c => `${c.id}:${c.revision}`;
+  let lastReceipt = localStorage.getItem("sieve-last-receipt");
+  if (!/^[a-f0-9]{64}$/.test(lastReceipt ?? "")) lastReceipt = null;
+  function status(message, id = null) {
+    const elt = document.getElementById("swipe-status");
+    elt.replaceChildren(document.createTextNode(message));
+    if (id) {
+      const a = document.createElement("a"); a.href = `/swipe-deck/receipts/${id}`; a.textContent = ` · receipt ${id.slice(0,8)}`; a.target = "_blank"; a.rel = "noopener"; a.style.color = "#b1c9ff"; elt.append(a);
+    }
+  }
 
   async function poll() {
-    if (polling) return;
+    if (polling || swipeLock) return;
     polling = true;
     try {
       const res = await fetch(DECK_URL + "?t=" + Date.now());
       if (!res.ok) return;
       const data = await res.json();
       if (data.id && data.id !== deckId) {
-        seenIds.clear();
         deckId = data.id;
         localStorage.setItem("sieve-deck-id", deckId);
       }
-      const all = (data.cards ?? []).slice().sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
-      const fresh = all.filter(c => !seenIds.has(c.id));
-      if (fresh.length > 0) {
-        fresh.forEach(c => { seenIds.add(c.id); queue.push(c); });
+      const all = (data.cards ?? []).filter(c => typeof c.revision === "string").slice().sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+      if (swipeLock) return; // avoid replacing an in-flight decision
+      if (JSON.stringify(all.map(key)) !== JSON.stringify(queue.map(key))) {
+        queue = all;
         renderStack();
+      }
+      if (lastReceipt) {
+        const result = await fetch(`/swipe-deck/receipts/${lastReceipt}`);
+        if (result.ok) { const receipt = await result.json(); status(`Decision: ${receipt.status}`, lastReceipt); }
       }
       setWaiting(queue.length === 0);
 
@@ -295,7 +306,7 @@
     el.className = "card";
     el.dataset.id      = data.id;
     el.dataset.type    = data.type ?? "";
-    el.dataset.payload = JSON.stringify(data.payload ?? {});
+    el.dataset.revision = data.revision;
     el.innerHTML = `
       <div class="badge badge-no">✕</div>
       <div class="badge badge-yes">${esc(yesLabel)}</div>
@@ -353,31 +364,40 @@
     swipeLock = true;
     el.style.transform = `translate(${dir * (window.innerWidth + 200)}px, -50px) rotate(${dir * 25}deg)`;
     el.style.opacity = "0";
-    setTimeout(() => {
-      submit(el.dataset.id, el.dataset.type, JSON.parse(el.dataset.payload), dir > 0 ? "yes" : "no");
-      queue.shift();
-      swipeLock = false;
-      renderStack();
-      poll(); // immediate poll after every swipe
+    setTimeout(async () => {
+      try {
+        const r = await submit(el.dataset.id, el.dataset.revision, dir > 0 ? "yes" : "no");
+        if (r.receiptId) {
+          lastReceipt = r.receiptId;
+          localStorage.setItem("sieve-last-receipt", lastReceipt);
+          status(`Decision: ${r.status}`, r.receiptId);
+          queue = queue.filter(c => key(c) !== `${el.dataset.id}:${el.dataset.revision}`);
+        } else {
+          status(r.error || "Decision not recorded; refresh and review before swiping again");
+        }
+      } catch (err) {
+        status("Decision delivery uncertain. Reload the canonical deck before trying again.");
+        queue = []; // no optimistic retry, poll canonical server state
+      } finally {
+        swipeLock = false;
+        renderStack();
+        poll();
+      }
     }, 220);
   }
 
-  function submit(cardId, type, payload, answer) {
-    const data = { deckId, cardId, type, answer, payload, ts: Date.now() };
-    if (typeof window.openclawSendUserAction === "function") {
-      window.openclawSendUserAction({ name: "swipe", surfaceId: "main", sourceComponentId: "swipe-deck", context: data });
-      return;
-    }
-    fetch(SUBMIT_URL, {
+  async function submit(cardId, revision, answer) {
+    const res = await fetch(SUBMIT_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
-    }).catch(err => console.error("[swipe-deck] submit failed:", err));
+      body: JSON.stringify({ deckId, cardId, revision, answer }),
+    });
+    return await res.json(); // /submit is the sole approval path, including native surfaces
   }
 
   document.addEventListener("keydown", e => {
     if (swipeLock || queue.length === 0) return;
-    const top = document.querySelector(".card:not(.peek-1):not(.peek-2)");
+    const top = document.querySelector("#stage .card:last-child");
     if (!top) return;
     if (e.key === "ArrowRight") fly(top,  1);
     if (e.key === "ArrowLeft")  fly(top, -1);

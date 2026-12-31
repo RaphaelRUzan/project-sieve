@@ -3,7 +3,7 @@
 ## Overview
 
 The preference engine learns Raph's decision patterns from swipe data and uses them to:
-1. **Filter** — auto-handle card patterns that consistently get left-swiped
+1. **Filter** — suppress card patterns that consistently get left-swiped
 2. **Prioritize** — boost cards the agent knows least about (active learning)
 3. **Evolve** — propose autonomy rules when confidence is high
 4. **Adapt** — detect preference drift and re-explore when behavior changes
@@ -38,13 +38,13 @@ This makes preferences non-stationary — like YouTube recommendations, the mode
 ```
 sample = Beta(α, β).sample()
 if sample > 0.3: SHOW card
-if sample ≤ 0.3: AUTO-HANDLE (don't surface)
+if sample ≤ 0.3: SUPPRESS (don't surface)
 ```
 
 Thompson sampling naturally balances exploration and exploitation:
 - **Uncertain patterns** (wide distributions, few swipes) sometimes sample high → shown to gather more data
 - **Confident yes-patterns** (α >> β) almost always sample high → consistently shown
-- **Confident no-patterns** (β >> α) almost always sample low → auto-handled
+- **Confident no-patterns** (β >> α) almost always sample low → suppressed
 - **Medium patterns** are shown with probability proportional to their yes-rate
 
 ### Pattern Hierarchy
@@ -96,7 +96,7 @@ Samples from the pattern's Beta distribution. Exit code indicates decision.
 
 ```bash
 node preference-engine.mjs should-card "email:noreply.github.com"
-# Output: "AUTO-HANDLE (sample=0.142, α=1.23, β=8.47)"
+# Output: "SUPPRESS (sample=0.142, α=1.23, β=8.47)"
 # Exit 1 = don't card it
 
 node preference-engine.mjs should-card "email:statefarm.com"
@@ -114,7 +114,7 @@ node preference-engine.mjs evolve
 ```
 
 Card types generated:
-- **Auto-handle proposal** — pattern mean < 0.15 (85%+ rejection rate)
+- **Suppress proposal proposal** — pattern mean < 0.15 (85%+ rejection rate)
 - **Auto-prioritize proposal** — pattern mean > 0.85 (85%+ acceptance rate)
 - **Drift alert** — accepted rule but recent behavior diverging
 
@@ -175,7 +175,7 @@ Location: `~/.openclaw/workspace/memory/preferences.json`
 During heartbeat card generation, the agent should:
 
 1. For each potential card, extract its pattern key
-2. Run `should-card <key>` — if exit 1, skip the card (auto-handle instead)
+2. Run `should-card <key>` — if exit 1, skip displaying the proposal only; do not execute an underlying action
 3. Run `priorities` — apply uncertainty/engagement boosts to card priority
 4. Generate the card with adjusted priority
 
@@ -184,3 +184,5 @@ This means:
 - Patterns Raph consistently rejects stop appearing
 - Patterns Raph consistently accepts get higher priority
 - The deck gets leaner and more relevant over time
+
+**Authorization boundary:** a preference score is not approval to archive, decline, send, pay, or perform any other action. Suppression affects only presentation; any standing permission needs a separately reviewed, explicitly scoped rule.

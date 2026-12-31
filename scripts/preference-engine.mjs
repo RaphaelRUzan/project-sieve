@@ -7,7 +7,7 @@
  *   β = decayed count of "no" swipes
  *
  * To decide whether to surface a card, sample from Beta(α, β).
- * High sample → show card. Low sample → auto-handle.
+ * High sample → show card. Low sample → suppress proposal.
  *
  * Decay: every day, α and β shrink by factor λ (half-life 7 days).
  * This means old preferences fade unless reinforced.
@@ -36,7 +36,7 @@ const HALF_LIFE_DAYS = 7;
 const LAMBDA = Math.pow(0.5, 1 / HALF_LIFE_DAYS); // Daily decay factor ~0.905
 const PRIOR_ALPHA = 1;           // Uninformative prior: Beta(1,1) = uniform
 const PRIOR_BETA = 1;
-const AUTO_HANDLE_THRESHOLD = 0.3;  // If sampled value < this, auto-handle (don't card)
+const AUTO_HANDLE_THRESHOLD = 0.3;  // If sampled value < this, suppress proposal (don't card)
 const EVOLVE_CONFIDENCE = 0.85;     // Propose autonomy rule when mean > this or < (1-this)
 const MIN_SAMPLES = 3;              // Minimum total swipes before acting on a pattern
 const RECENT_WINDOW_DAYS = 7;       // Window for change detection
@@ -297,12 +297,12 @@ function shouldCard(patternKey) {
     process.exit(0);
   }
 
-  // If this pattern has an accepted autonomy rule and no drift, auto-handle
+  // If this pattern has an accepted autonomy rule and no drift, suppress proposal
   if (p.accepted && !p.changeDetected) {
     const mean = betaMean(p.alpha, p.beta);
     if (mean < (1 - EVOLVE_CONFIDENCE)) {
-      // Strong no-pattern with accepted rule → auto-handle
-      console.log(`AUTO-HANDLE (accepted rule, mean=${mean.toFixed(3)})`);
+      // Strong no-pattern with accepted rule → suppress proposal
+      console.log(`SUPPRESS (accepted rule, mean=${mean.toFixed(3)})`);
       process.exit(1);
     }
   }
@@ -311,7 +311,7 @@ function shouldCard(patternKey) {
   const sample = betaSample(p.alpha, p.beta);
 
   if (sample < AUTO_HANDLE_THRESHOLD) {
-    console.log(`AUTO-HANDLE (sample=${sample.toFixed(3)}, α=${p.alpha.toFixed(2)}, β=${p.beta.toFixed(2)})`);
+    console.log(`SUPPRESS (sample=${sample.toFixed(3)}, α=${p.alpha.toFixed(2)}, β=${p.beta.toFixed(2)})`);
     process.exit(1);
   } else {
     console.log(`SHOW (sample=${sample.toFixed(3)}, α=${p.alpha.toFixed(2)}, β=${p.beta.toFixed(2)})`);
@@ -337,12 +337,12 @@ function evolve() {
         type: 'evolution',
         prompt: `I noticed you skip ${p.description} ${noRate}% of the time. Should I stop showing these?`,
         body: `Based on ${p.totalSwipes} swipes. This rule decays — if your behavior changes, I'll re-surface them.`,
-        yes: 'Yes, auto-handle those',
+        yes: 'Yes, show fewer of these',
         no: 'Keep asking me',
         priority: 5,
         payload: {
           mutationId: p.patternKey,
-          action: `auto-handle ${p.description}`,
+          action: `suppress proposal display for ${p.description}; no underlying action`,
           confidence: mean,
           totalSwipes: p.totalSwipes,
         },

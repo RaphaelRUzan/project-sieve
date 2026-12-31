@@ -1,6 +1,7 @@
 import { createReadStream, statSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { join, extname, normalize } from "node:path";
 import { homedir } from "node:os";
+import { createSwipeService } from "./swipe-receipts.mjs";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
 const HEARTBEAT_STATE = join(homedir(), ".openclaw", "workspace", "memory", "heartbeat-state.json");
@@ -21,7 +22,7 @@ const MIME: Record<string, string> = {
 function readBody(req: import("node:http").IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
     let data = "";
-    req.on("data", (chunk) => { data += chunk; });
+    req.on("data", (chunk) => { if (data.length + chunk.length > 65536) { reject(new Error("Request body too large")); req.destroy(); return; } data += chunk; });
     req.on("end",  () => resolve(data));
     req.on("error", reject);
   });
@@ -31,6 +32,8 @@ export default {
   register(api: OpenClawPluginApi) {
     const sessionKey: string =
       (api.pluginConfig?.["notifySession"] as string | undefined) ?? "agent:main:main";
+
+    const swipes = createSwipeService({ canvasDir: CANVAS_DIR, receiptDir: join(homedir(), ".openclaw", "workspace", "memory", "swipe-receipts"), notify: message => api.runtime.subagent.run({ sessionKey, message, deliver: true }), logger: api.logger });
 
     api.registerHttpRoute({
       path: ROUTE_PREFIX,
@@ -44,8 +47,13 @@ export default {
         // POST /swipe-deck/need-cards — buffer running low, ask agent to generate more
         if (req.method === "POST" && subpath === "/need-cards") {
           let body: unknown;
-          try { body = JSON.parse(await readBody(req)); } catch { body = {}; }
-          const { remaining = 0, target = 25 } = body as { remaining?: number; target?: number };
+          try { body = JSON.parse(await readBody(req)); } catch { body = null; }
+          const input = body as { remaining?: number; target?: number } | null;
+          if (!input || !Number.isInteger(input.remaining) || !Number.isInteger(input.target) || input.remaining! < 0 || input.target! < input.remaining! || input.target! > 100) {
+            res.writeHead(400, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ ok: false, error: "Invalid refill request" })); return;
+          }
+          const { remaining, target } = input as { remaining: number; target: number };
 
           // Write lastRefillRequest to heartbeat-state so heartbeat can debounce
           try {
@@ -69,50 +77,40 @@ export default {
           return;
         }
 
-        // POST /swipe-deck/submit — receive a single swipe, append to log, notify agent
+        // POST /submit: decisions resolve against the canonical deck, never client payloads.
         if (req.method === "POST" && subpath === "/submit") {
-          let body: unknown;
           try {
-            body = JSON.parse(await readBody(req));
-          } catch {
-            res.writeHead(400, { "Content-Type": "application/json" });
-            res.end(JSON.stringify({ error: "invalid JSON" }));
-            return;
-          }
-
-          // Append to swipe log
-          const swipe = body as { deckId?: string; cardId?: string; answer?: string; ts?: number };
-          const logPath = join(CANVAS_DIR, "swipe-log.jsonl");
-          const line = JSON.stringify({ ...swipe, receivedAt: new Date().toISOString() });
-          const { appendFileSync } = await import("node:fs");
-          appendFileSync(logPath, line + "\n");
-
-          // Remove swiped card from deck.json immediately
-          if (swipe.cardId) {
-            const deckPath = join(CANVAS_DIR, "deck.json");
-            try {
-              const deck = JSON.parse(readFileSync(deckPath, "utf8"));
-              deck.cards = (deck.cards ?? []).filter((c: { id: string }) => c.id !== swipe.cardId);
-              writeFileSync(deckPath, JSON.stringify(deck, null, 2));
-            } catch (err) {
-              api.logger.warn(`[swipe-deck] Could not remove card from deck: ${err}`);
-            }
-          }
-
-          // Notify agent
-          const type = (swipe as any).type ? ` [${(swipe as any).type}]` : "";
-          const payload = (swipe as any).payload ? ` payload:${JSON.stringify((swipe as any).payload)}` : "";
-          const message =
-            `Swipe${type}: "${swipe.cardId}" → ${swipe.answer} (deck: ${swipe.deckId ?? "?"})${payload}`;
-
-          try {
-            await api.runtime.subagent.run({ sessionKey, message, deliver: true });
+            const body = JSON.parse(await readBody(req));
+            const result = await swipes.submit(body);
+            res.writeHead(result.status, { "Content-Type": "application/json" });
+            res.end(JSON.stringify(result.body));
           } catch (err) {
-            api.logger.warn(`[swipe-deck] Could not notify session ${sessionKey}: ${err}`);
+            api.logger.warn(`[swipe-deck] submit rejected: ${err}`);
+            res.writeHead(err instanceof SyntaxError ? 400 : 503, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ ok: false, error: "Could not process swipe; review receipt before retrying" }));
           }
+          return;
+        }
 
-          res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ ok: true }));
+        // Serve a fresh canonical revision with every displayed card; consumed revisions never reappear.
+        if (req.method === "GET" && subpath === "/deck.json") {
+          try {
+            const deck = swipes.visibleDeck();
+            res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+            res.end(JSON.stringify(deck));
+          } catch (err) {
+            res.writeHead(503); res.end("Deck unavailable");
+          }
+          return;
+        }
+
+        // Read a receipt's current state (not the private approval payload).
+        if (req.method === "GET" && /^\/receipts\/[a-f0-9]{64}$/.test(subpath)) {
+          try {
+            const receipt = swipes.readReceipt(subpath.split("/").at(-1)!);
+            res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+            res.end(JSON.stringify(receipt));
+          } catch { res.writeHead(404); res.end("Receipt unavailable"); }
           return;
         }
 
@@ -123,7 +121,8 @@ export default {
           return;
         }
 
-        let filePath = subpath === "/" ? "/index.html" : subpath;
+        if (!["/", "/index.html"].includes(subpath)) { res.writeHead(404); res.end("Not found"); return; }
+        const filePath = "/index.html";
         const resolved = normalize(join(CANVAS_DIR, filePath));
 
         if (!resolved.startsWith(CANVAS_DIR)) {

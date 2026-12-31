@@ -12,8 +12,8 @@ Agent generates proposals → Cards appear in deck → Human swipes → Agent ex
 
 1. Agent monitors email, calendar, tasks, finance, reminders, Discord
 2. Actionable items surface as swipeable cards, sorted by priority
-3. **Right swipe** = "do it" — agent executes the action autonomously
-4. **Left swipe** = "bad card" — preference engine learns to stop generating that pattern
+3. **Right swipe** = approve the exact displayed action; agent executes within applicable permissions and records an outcome
+4. **Left swipe** = "bad card" — preference feedback only; no archive, decline, send, or other underlying action
 5. Over time, deck trends toward zero as agent absorbs judgment patterns
 
 ## Structure
@@ -80,11 +80,11 @@ node scripts/reservoir.mjs draw --count 5
 | Concept | Detail |
 |---------|--------|
 | **Cards are proposals** | Agent proposes; swipe decides. Prompt is always a question. |
-| **Yes = mandate** | Agent must fully execute after yes. If it can't, it's a `suggestion` card. |
+| **Yes = scoped approval** | Only the exact displayed action is approved; if blocked, record a truthful receipt. |
 | **Left swipe = training signal** | Not "no." Means "you shouldn't have asked." |
 | **Thompson Sampling** | Beta(α,β) per pattern, exponential decay (7-day half-life). Preferences evolve. |
 | **Three-layer supply** | Domain cards → proactive cards → reservoir. Deck never empties. |
-| **Evolution cards** | When confidence > 85%, agent proposes autonomy rules. Deck converges to zero. |
+| **Evolution cards** | When confidence is high, agent proposes scoped display rules. Learned scores never grant permission. |
 
 ## Card Types
 
@@ -103,3 +103,15 @@ See [docs/card-schema.md](docs/card-schema.md) for full specifications.
 ## License
 
 Private. Not for redistribution.
+
+## Consent and receipt regression checks
+
+The live gateway returns a revision fingerprint for each canonical card. All new swipes use `/swipe-deck/submit`; a stale revision or client-supplied payload is rejected. Left swipes only log feedback. Right swipes reserve a durable receipt before dispatch, and the executor records an actual outcome with `scripts/receipt.mjs`. Dispatch is not completion. The receipt store is private to the workspace; do not place it in the static canvas directory.
+
+Run the offline regression suite with Node.js 24 (the gateway registration test imports the TypeScript entry point):
+
+```sh
+node --test tests/*.test.mjs
+```
+
+The suite uses temporary synthetic data and a fake execution agent. Live OpenClaw authentication, native embedded-browser transport, concurrent external deck writers, and real provider outcomes require separately authorized staging validation. No production deployment is implied.

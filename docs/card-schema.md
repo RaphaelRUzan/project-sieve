@@ -127,7 +127,7 @@ Unusual transactions, bills due, or charge changes.
 ```
 
 **Yes dispatch:** Append flag to `finance/flags.json`
-**Left swipe (✕):** Learn this transaction type is fine
+**Left swipe (✕):** Learn about proposal relevance only; do not deem the transaction fine
 
 ### `reminder`
 Overdue or due-today items from iOS Reminders.
@@ -204,11 +204,11 @@ Preference engine proposes a new autonomy rule.
 {
   "id": "evo-email-noreply",
   "type": "evolution",
-  "prompt": "Auto-archive no-reply emails? (94% rejection rate)",
+  "prompt": "Show fewer no-reply email proposals? (94% rejection rate)",
   "body": "Based on 32 swipes. Rule decays if behavior changes.",
-  "yes": "Yes, auto-handle",
+  "yes": "Show fewer",
   "priority": 5,
-  "payload": { "mutationId": "email:noreply.com", "action": "auto-handle emails from noreply domains", "confidence": 0.94 }
+  "payload": { "mutationId": "email:noreply.com", "action": "reduce display of proposals from noreply domains; do not archive", "confidence": 0.94 }
 }
 ```
 
@@ -231,7 +231,7 @@ Draft content awaiting approval before execution.
 ```
 
 **Yes dispatch:** Execute the proposed action (send email, post message, etc.)
-**Left swipe (✕):** Add 2–4 binary revision `question` cards ("Make it shorter?", "Change tone?", "Add details?"). Never ask open questions.
+**Left swipe (✕):** Record feedback; keep draft unchanged and unsent.
 
 ## Card Quality Rules
 
@@ -243,3 +243,5 @@ A card must pass these checks before being added to the deck:
 4. **Prompt ≤ 120 chars** — Use `body` for anything longer.
 5. **Has payload** — The dispatch handler needs data to execute.
 6. **Not a reminder or status check** — "Are you aware X?" or "Don't forget Y" are not cards. If it's information, the agent should act on it directly.
+
+**Left swipe:** dismissal and preference learning only. Never use it as authority for the opposite action. Every side effect requires its own explicit approval.

@@ -53,7 +53,7 @@ The agent proposes; the swipe decides. Every card must pass two tests:
 Not "no." Not "do the alternative." It means "you shouldn't have asked me this." Pure training signal for the preference engine. The UI shows ✕ only — no alternative action label.
 
 ### Thompson Sampling
-Each card pattern gets a Beta(α, β) distribution. To decide whether to surface a card, sample from the distribution. High sample → show. Low sample → auto-handle. Exponential decay (7-day half-life) means preferences evolve over time. The deck converges toward zero cards as the agent absorbs judgment patterns.
+Each card pattern gets a Beta(α, β) distribution. To decide whether to surface a card, sample from the distribution. High sample → show. Low sample → suppress proposal. Exponential decay (7-day half-life) means preferences evolve over time. The deck converges toward zero cards as the agent absorbs judgment patterns.
 
 ### Three-layer card supply
 1. **Domain cards** — email, calendar, tasks, finance (finite, runs dry when life is quiet)
