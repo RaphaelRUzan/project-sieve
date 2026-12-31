@@ -47,18 +47,18 @@ Project Sieve is a closed-loop human-agent interaction system. The agent generat
 ### Swipe → Execution
 
 1. User drags card past threshold (80px) or uses arrow keys
-2. UI calls `POST /swipe-deck/submit` with swipe data
-3. Plugin appends to `swipe-log.jsonl`
-4. Plugin removes card from `deck.json`
-5. Plugin notifies agent session with: `Swipe [type]: "<cardId>" → yes/no`
-6. Agent dispatches based on type and answer (see dispatch table in SKILL.md)
+2. UI submits deck ID, card ID, server revision and yes/no only.
+3. Gateway validates canonical card and reserves a durable receipt; logs the decision once.
+4. Left is feedback only, right emits a single canonical approval event.
+5. Agent executes only the exact approved action and records actual outcome with `receipt.mjs`; unknown delivery is not an automatic retry.
+6. Browser displays receipt status.
 
 ### Learning Loop
 
 1. Every heartbeat: `preference-engine.mjs analyze` rebuilds model from all swipes
 2. Each card pattern gets a Beta(α, β) distribution with exponential decay
 3. `preference-engine.mjs evolve` generates evolution cards when confidence is high
-4. Evolution card yes → new standing rule (agent auto-handles that pattern)
+4. Evolution card yes → explicitly scoped preference rule; a score alone never authorizes actions.
 5. Drift detection (KL divergence) re-opens patterns when behavior changes
 6. Over time: deck volume trends toward zero
 

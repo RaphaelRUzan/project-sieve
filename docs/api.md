@@ -40,38 +40,17 @@ Cards are sorted by `priority` descending.
 
 ### `POST /swipe-deck/submit`
 
-Receives a swipe event from the UI.
+GET `/deck.json` includes a server-computed `revision` fingerprint on each visible card. Submit only the displayed card ID, exact revision, deck ID and explicit answer:
 
-**Request body:**
 ```json
-{
-  "deckId": "deck-live",
-  "cardId": "email-abc123",
-  "type": "email",
-  "answer": "yes",
-  "payload": { "threadId": "..." },
-  "ts": 1711612800000
-}
+{"deckId":"deck-live","cardId":"email-abc123","revision":"<64 hex digits>","answer":"yes"}
 ```
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `deckId` | string | Deck identifier (always `"deck-live"`) |
-| `cardId` | string | Card that was swiped |
-| `type` | string | Card type |
-| `answer` | string | `"yes"` (right swipe) or `"no"` (left swipe) |
-| `payload` | object | Card's payload, passed through for dispatch |
-| `ts` | number | Client-side timestamp (epoch ms) |
+Unexpected fields (including client-supplied type/payload), invalid answers, and stale cards are rejected. The gateway resolves the exact canonical card, reserves a unique receipt before dispatch, and deduplicates replay of the same revision; a contradictory repeat returns 409. A left swipe logs feedback only; it never dispatches an execution request. A right swipe sends one canonical `SIEVE_APPROVAL <JSON>` notification. A dispatch failure is `delivery_unknown`, not success or permission to retry. Receipt IDs are SHA-256 hashes of deck ID, card ID and revision.
 
-**Side effects:**
-1. Appends swipe to `~/.openclaw/canvas/swipe-log.jsonl`
-2. Removes card from `deck.json`
-3. Sends message to agent session: `Swipe [type]: "<cardId>" → yes/no (deck: deck-live) payload:{...}`
+The response contains `ok`, `receiptId`, `answer`, and `status` (`rejected`, `dispatch_pending`, `dispatched`, `delivery_unknown`, or an executor-reported terminal outcome). A notification only proves dispatch, never task completion. The authenticated `GET /swipe-deck/receipts/<receiptId>` reports the current receipt; the executor records the actual outcome with `scripts/receipt.mjs finish <id> <completed|failed|blocked|unknown> "non-sensitive evidence"`. Receipt files live under `~/.openclaw/workspace/memory/swipe-receipts`, outside the static canvas directory.
 
-**Response:**
-```json
-{ "ok": true }
-```
+Older native user-action message paths must not bypass the canonical `/submit` route. The gateway still relies on the OpenClaw plugin's configured authentication; cross-process deck writers and exactly-once domain execution need further integration validation.
 
 ---
 
@@ -179,10 +158,11 @@ node reservoir.mjs draw --count 5 | xargs -0 node deck.mjs add
 
 The plugin sends messages to the configured agent session (`agent:main:main` by default) in these formats:
 
-**Swipe event:**
+**Approved swipe event:**
 ```
-Swipe [email]: "email-abc123" → yes (deck: deck-live) payload:{"threadId":"..."}
+SIEVE_APPROVAL {"receiptId":"...","deckId":"deck-live","cardId":"email-abc123","revision":"...","answer":"yes","card":{...}}
 ```
+Left-swipes emit no execution event. The agent records an actual terminal outcome through `receipt.mjs` after checking the underlying action.
 
 **Need-cards signal:**
 ```

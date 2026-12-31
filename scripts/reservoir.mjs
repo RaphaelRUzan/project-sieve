@@ -128,22 +128,22 @@ function scanSwipeHistory() {
       cards.push({
         id: uid(),
         type: 'evolution',
-        prompt: `Auto-handle "${pattern.description}" without asking? (${Math.round((1-mean)*100)}% rejection rate)`,
-        yes: 'Auto-handle',
+        prompt: `Suppress proposal "${pattern.description}" without asking? (${Math.round((1-mean)*100)}% rejection rate)`,
+        yes: 'Suppress proposal',
         priority: 4,
-        payload: { mutationId: `auto-handle-${key}`, patternKey: key, source: 'swipe-history' },
+        payload: { mutationId: `suppress-proposals-${key}`, action: `reduce display of ${pattern.description} proposals; no underlying action`, patternKey: key, source: 'swipe-history' },
       });
     }
 
-    // High acceptance rate → evolution card for auto-execute
+    // High acceptance rate → evolution card for prioritizing proposals
     if (mean > 0.85 && !pattern.accepted) {
       cards.push({
         id: uid(),
         type: 'evolution',
-        prompt: `Auto-execute "${pattern.description}" without asking? (${Math.round(mean*100)}% acceptance rate)`,
-        yes: 'Auto-execute',
+        prompt: `Prioritize proposals for "${pattern.description}"? (${Math.round(mean*100)}% acceptance rate)`,
+        yes: 'Prioritize proposals',
         priority: 4,
-        payload: { mutationId: `auto-exec-${key}`, patternKey: key, source: 'swipe-history' },
+        payload: { mutationId: `boost-${key}`, action: `boost display priority for ${pattern.description} proposals; no underlying action`, patternKey: key, source: 'swipe-history' },
       });
     }
   }
